@@ -1,2 +1,0 @@
-# Linuxman.io
-Dude.
