@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>졸라맨 터미널 대전</title>
+<meta name="claude:search" content="데비안 리눅스 명령어를 직접 입력해 싸우는 졸라맨 1대1 턴제 대전 게임. 터미널 화면에서 ls, rm, kill, ping, sudo apt 같은 명령어를 치면 명령어의 특징대로 공격, 방어, 회복 효과가 나간다. 컴퓨터와 겨루거나 둘이서 번갈아 플레이할 수 있다. 졸라맨이 움직이는 캔버스 그래픽 화면과 터미널 입력창을 결합한 타자 대전 게임.">
+<style>
+:root{--bg:#eceef2;--card:#f9fafc;--fg:#1b1f2a;--mut:#666d7c;--ac:#b5003a;--bar:#d5d9e2;--hp:#1f9d6b;--mem:#4263eb;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#13151b;--card:#1b1e27;--fg:#e6e8ee;--mut:#8b92a3;--ac:#ff5c8a;--bar:#2c3140;--hp:#3ecf97;--mem:#7c93ff}}
+:root[data-theme="dark"]{--bg:#13151b;--card:#1b1e27;--fg:#e6e8ee;--mut:#8b92a3;--ac:#ff5c8a;--bar:#2c3140;--hp:#3ecf97;--mem:#7c93ff}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 "D2Coding","Noto Sans Mono CJK KR",ui-monospace,Menlo,Consolas,monospace}
+main{max-width:640px;margin:0 auto;padding:14px 16px 28px}
+h1{font-size:18px;margin:4px 0 2px}
+.sub{color:var(--mut);margin:0 0 12px;font-size:12.5px}
+.box{background:var(--card);border-radius:6px;padding:10px 12px;margin-bottom:10px}
+.f{margin:2px 0 8px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.b{display:inline-block;width:96px;height:9px;background:var(--bar);border-radius:2px;overflow:hidden;vertical-align:middle}
+.b u{display:block;height:100%;background:var(--hp);transition:width .25s}
+.b.m u{background:var(--mem)}
+small{color:var(--mut)}
+#cv{width:100%;height:auto;display:block}#hud{padding:8px 12px}
+#log{margin:0;white-space:pre-wrap;min-height:7.5em;font:inherit;font-size:13px}
+#ex{margin:6px 0 0;white-space:pre-wrap;font:inherit;font-size:12.5px;color:var(--mut)}
+#msg{font-weight:700;color:var(--ac);min-height:1.4em}
+form{display:flex;gap:8px;align-items:center}
+#ps{color:var(--ac);white-space:nowrap}
+#in{flex:1;min-width:0;font:inherit;font-size:16px;background:transparent;color:var(--fg);border:0;border-bottom:2px solid var(--bar);padding:4px 2px;outline:0}
+#in:focus-visible{border-color:var(--ac)}
+button,select{font:inherit;font-size:13px;color:var(--fg);background:var(--bar);border:0;border-radius:4px;padding:5px 10px;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid var(--ac)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chips button{padding:3px 8px;font-size:12px}
+.go{background:var(--ac);color:#fff}
+</style>
+</head>
+<body>
+<main>
+<h1>졸라맨 터미널 대전</h1>
+<p class="sub">명령어를 직접 입력해서 싸우세요. 모르겠으면 help 를 치면 됩니다.</p>
+<div class="box" style="padding:0;overflow:hidden"><canvas id="cv" width="1280" height="600"></canvas><div id="hud"></div></div>
+<div class="box"><pre id="log"></pre><div id="msg"></div>
+<form id="fm"><span id="ps"></span><input id="in" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="명령어 입력"><button class="go">실행</button></form>
+<pre id="ex"></pre>
+<div class="chips" id="chips"></div></div>
+<div class="row"><select id="mode" aria-label="모드"><option value="1">컴퓨터와 대결</option><option value="2">둘이서 대결</option></select><button id="re">다시 시작</button></div>
+<p class="sub">게임 속 명령어는 게임 안에서만 효과가 있어요. 실제 터미널에서 sudo rm -rf / 는 절대 입력하지 마세요.</p>
+</main>
+<script>
+const $=s=>document.querySelector(s),MX=30,sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let P,cur,over,busy,log,mode=1;
+const F=(n,cpu)=>({n,cpu,hp:100,mem:15,shield:0,exp:0,mark:0,upd:0,weak:0,stun:0,hurt:0,bombs:[]});
+const bad=(msg,lose)=>{throw{msg,lose}};
+function deal(me,foe,base,o={}){
+ const hits=o.hits||1;
+ if(foe.shield&&!o.pierce){foe.shield=0;return[foe.n+'의 방화벽이 공격을 차단했다!'];}
+ let m=1,t=[];
+ if(o.root){m+=.5;t.push('sudo +50%')}
+ if(me.mark){m+=1;me.mark=0;t.push('grep 크리티컬 +100%')}
+ if(foe.exp){m+=.5;foe.exp=0;t.push('약점 노출 +50%')}
+ if(me.weak){m-=.3;t.push('renice -30%')}
+ if(o.pierce&&foe.shield)t.push('방화벽 무시');
+ const per=Math.max(1,Math.round(base*m)),tot=per*hits;
+ foe.hp=Math.max(0,foe.hp-tot);foe.hurt=1;
+ return[`${me.n} → ${foe.n}: ${per}${hits>1?' x'+hits:''} = ${tot} 피해`+(t.length?` (${t.join(', ')})`:'')];
+}
+const fw=m=>{m.shield=1;return[m.n+': 방화벽 가동! 다음 공격 1회를 차단한다']};
+const C={
+ ls:(a,r)=>({c:2,run:(m,f)=>{const l=deal(m,f,3,{root:r});f.exp=1;return[...l,f.n+'의 숨은 약점이 드러났다! (다음 피해 +50%)']}}),
+ echo:(a,r)=>({c:0,run:(m,f)=>deal(m,f,2,{root:r})}),
+ grep:(a,r)=>{if(!a.length)bad('Usage: grep PATTERN   예) grep weak');return{c:3,s:1,run:m=>{m.mark=1;return[m.n+': grep으로 약점 발견! 다음 공격이 크리티컬(+100%)']}}},
+ rm:(a,r)=>{const fl=a.filter(x=>x[0]=='-'),tg=a.filter(x=>x[0]!='-');
+  if(!tg.length)bad('rm: missing operand   예) rm tmp.txt');
+  if(fl.some(x=>x[1]!='-'&&/[rR]/.test(x))&&tg.includes('/')){
+   if(!r)return{c:0,s:1,run:m=>["rm: it is dangerous to operate recursively on '/'",m.n+': 보호 장치(preserve-root)에 막혀 턴을 낭비했다!']};
+   return{c:14,run:(m,f)=>{const l=deal(m,f,28,{root:1});m.hp=Math.max(0,m.hp-15);m.hurt=1;return[...l,m.n+'도 시스템 붕괴의 반동으로 15 피해!']}}}
+  return{c:5,run:(m,f)=>deal(m,f,15,{root:r})}},
+ kill:(a,r)=>{if(!a.some(x=>x[0]!='-'))bad('kill: usage: kill [-9] pid   예) kill -9 1234');
+  return a.some(x=>/^-(9|KILL|SIGKILL)$/.test(x))?{c:9,run:(m,f)=>deal(m,f,22,{pierce:1,root:r})}:{c:5,run:(m,f)=>deal(m,f,14,{root:r})}},
+ ping:(a,r)=>{if(!a.length)bad('ping: Destination address required   예) ping -c 4 8.8.8.8');
+  let n=3,i=a.indexOf('-c');if(i>=0){n=parseInt(a[i+1]);if(isNaN(n))bad('ping: invalid argument   예) ping -c 4 8.8.8.8')}
+  n=Math.max(1,Math.min(5,n));return{c:n+1,run:(m,f)=>deal(m,f,4,{hits:n,root:r})}},
+ yes:(a,r)=>({c:4,run:(m,f)=>{const l=deal(m,f,3,{hits:8,root:r});m.stun=1;return[...l,m.n+': yes는 멈추지 않는다... CPU 점유로 다음 턴 행동불가!']}}),
+ ssh:(a,r)=>{if(!a.length)bad('usage: ssh destination   예) ssh root@server');return{c:7,run:(m,f)=>deal(m,f,10,{pierce:1,root:r})}},
+ wget:(a,r)=>{if(!a.length)bad('wget: missing URL   예) wget http://example.com/a.iso');
+  return{c:2,s:1,run:(m,f)=>{const g=Math.min(8,f.mem);f.mem-=g;m.mem=Math.min(MX,m.mem+g);return[`${m.n}: wget으로 ${f.n}의 메모리 ${g}를 다운로드했다!`]}}},
+ chmod:(a,r)=>{if(a.length<2)bad('chmod: missing operand   예) chmod 000 secret.txt');
+  if(a[0]=='000')return{c:8,run:(m,f)=>{f.stun=1;f.exp=1;return[m.n+': chmod 000! '+f.n+'의 권한 박탈 → 다음 턴 행동불가 + 약점 노출']}};
+  return{c:1,s:1,run:m=>[m.n+': 권한은 바뀌었지만 아무 일도 없었다. (힌트: 000)']}},
+ renice:(a,r)=>{if(!a.length)bad('renice: usage   예) renice -n 19 -p 1234');return{c:4,run:(m,f)=>{f.weak=3;return[m.n+': renice! '+f.n+'의 공격력 -30% (3턴)']}}},
+ ufw:(a,r)=>{if(a[0]!='enable')bad("ERROR: 'enable' 이 필요하다   예) ufw enable");return{c:6,s:1,run:fw}},
+ iptables:(a,r)=>{if(!a.length)bad('iptables: no command specified   예) iptables -A INPUT -j DROP');return{c:6,s:1,run:fw}},
+ apt:(a,r)=>{const s=a[0];
+  if(!['update','upgrade','install','autoremove'].includes(s))bad(s?'E: Invalid operation '+s:'사용법: sudo apt update | upgrade | install 패키지 | autoremove');
+  if(s=='install'&&!a[1])bad('E: Unable to locate package (패키지 이름 필요)   예) sudo apt install vim');
+  if(!r)bad('E: Could not open lock file /var/lib/dpkg/lock-frontend - open (13: Permission denied)\nE: are you root?   → 앞에 sudo 를 붙이세요');
+  if(s=='update')return{c:0,s:1,run:m=>{m.mem=Math.min(MX,m.mem+12);m.upd=1;return[m.n+': apt update! MEM +12']}};
+  if(s=='upgrade')return{c:2,s:1,run:m=>{const h=m.upd?20:8;m.upd=0;m.hp=Math.min(100,m.hp+h);return[`${m.n}: apt upgrade! HP +${h}`]}};
+  if(s=='install')return{c:1,s:1,run:m=>{m.hp=Math.min(100,m.hp+10);return[`${m.n}: apt install ${a[1]}! HP +10`]}};
+  return{c:1,s:1,run:m=>{m.exp=0;m.weak=0;return[m.n+': apt autoremove! 디버프를 청소했다']}}},
+ shutdown:(a,r)=>{
+  if(a.includes('-c'))return{c:3,s:1,run:m=>{const n=m.bombs.length;m.bombs=[];return[n?`${m.n}: shutdown -c! 종료 예약 ${n}건 취소`:m.n+': 취소할 예약이 없었다']}};
+  let d=null;a.forEach(t=>{if(/^\+\d+$/.test(t))d=+t.slice(1);else if(t=='now')d=1});
+  if(d==null)bad('Usage: shutdown -h +2   (취소: shutdown -c)');
+  d=Math.max(1,Math.min(3,d));const dm=r?42:28;
+  return{c:8,run:(m,f)=>{f.bombs.push([d,dm]);return[`${m.n}: ${f.n}의 종료 예약! ${d}턴 뒤 ${dm} 피해 (shutdown -c 로 취소)`]}}},
+ sleep:()=>({c:0,s:1,run:m=>{m.mem=Math.min(MX,m.mem+6);return[m.n+': sleep... zzz 잠깐 쉬었다 (MEM +6)']}})
+};
+C['apt-get']=C.apt;
+function parse(line){const t=line.trim().split(/\s+/);let r=0;
+ if(t[0]=='sudo'){r=1;t.shift();if(!t.length)bad('usage: sudo 명령어   예) sudo apt update')}
+ const f=C[t[0]];if(!f)bad(`bash: ${t[0]}: command not found`,1);
+ const c=f(t.slice(1),r);if(r)c.c+=3;return c}
+const DOCS=[['ls',2,'3 피해 + 약점 노출(다음 피해 +50%)'],['echo 말',0,'2 피해 (최후의 수단)'],['grep 패턴',3,'다음 공격 크리티컬 +100%'],['rm 파일',5,'15 피해'],['sudo rm -rf /',14,'필살기 28 피해, 내 반동 15'],['kill 1',5,'14 피해'],['kill -9 1',9,'22 피해, 방화벽 무시'],['ping -c N 주소','N+1','4 피해 x N회 (N은 1~5)'],['yes',4,'3 피해 x 8회, 내 다음 턴 행동불가'],['ssh 호스트',7,'10 피해, 방화벽 무시'],['wget 주소',2,'상대 MEM 8 훔치기'],['chmod 000 파일',8,'상대 한 턴 행동불가 + 약점 노출'],['renice -n 19 -p 1',4,'상대 3턴 공격력 -30%'],['ufw enable',6,'다음 공격 1회 차단'],['sudo apt update',0,'MEM +12'],['sudo apt upgrade',2,'HP +20 (update 직후, 아니면 +8)'],['sudo apt install 패키지',1,'HP +10'],['sudo apt autoremove',1,'내 디버프 청소'],['shutdown -h +N',8,'N턴(1~3) 뒤 28 피해'],['shutdown -c',3,'종료 예약 취소'],['sleep 1',0,'MEM +6']];
+const helpText=()=>['MEM 은 내 턴마다 +4 회복(최대 30). sudo 를 앞에 붙이면 MEM +3, 위력 +50%.',...DOCS.map(d=>`${String(d[0]).padEnd(24)} MEM ${String(d[1]).padStart(3)}  ${d[2]}`),'턴을 쓰지 않음: help, top(상대 상태), clear'];
+const status=f=>[f.shield&&'방화벽',f.exp&&'약점노출',f.mark&&'크리티컬대기',f.weak&&`약화(${f.weak}턴)`,f.stun&&'행동불가 예정',f.upd&&'apt 목록 최신',...f.bombs.map(b=>`종료예약(${b[0]}턴 뒤 ${b[1]}피해)`)].filter(Boolean).join(', ')||'정상';
+const say=(...l)=>{log=[...log,...l.filter(Boolean)].slice(-7)};
+const x=l=>{$('#ex').textContent=l.join('\n')};
+const cv=$('#cv'),cx=cv.getContext('2d'),X=[150,490],GY=245,EM={ls:'🔍',echo:'💬',grep:'🎯',rm:'🗑️',kill:'☠️',ping:'📡',yes:'🔁',ssh:'🔑',wget:'⬇️',chmod:'🔒',renice:'🐌',ufw:'🛡️',iptables:'🛡️',apt:'💊','apt-get':'💊',shutdown:'💀',sleep:'💤'};
+let PJ=null,PT=[],FL=[],SK=0,lastCmd='fight';
+const col=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const flo=(px,py,t,c,s)=>FL.push({x:px,y:py,t,c,s:s||26,t0:performance.now()});
+function burst(px,py,c){for(let i=0;i<18;i++){const a=Math.random()*6.28,v=2+Math.random()*4;PT.push({x:px,y:py,vx:Math.cos(a)*v,vy:Math.sin(a)*v-2,l:1,c})}}
+function draw(){
+ $('#hud').innerHTML=P.map(f=>`<small>${f.n} 상태: ${status(f)}</small>`).join('<br>');
+ $('#log').textContent=log.join('\n');$('#ps').textContent=P[cur].n.toLowerCase()+'@debian:~$'}
+function stick(f,d,px,t,c){
+ cx.save();cx.translate(px+f.lg*d,GY);if(f.hp<=0)cx.rotate(-d*1.45);cx.scale(d,1);
+ const bob=f.hp>0?Math.sin(t/240+px)*2:0,ln=f.hurt?-9:0,hi=f.pose=='cast'||f.pose=='win',sp=f.pose=='atk'?22:12,sy=-92+bob,
+  L=(a,b,e,g)=>{cx.beginPath();cx.moveTo(a,b);cx.lineTo(e,g);cx.stroke()};
+ cx.lineWidth=7;cx.lineCap='round';cx.strokeStyle=c;cx.fillStyle=c;
+ L(ln,-60+bob,-sp,0);L(ln,-60+bob,sp,0);L(ln,-60+bob,ln,sy);
+ if(f.pose=='atk'){L(ln,sy,ln+54,sy-6);L(ln,sy,ln-16,sy+24);cx.beginPath();cx.arc(ln+58,sy-6,8,0,6.3);cx.fill()}
+ else if(hi){L(ln,sy,ln+20,sy-36);L(ln,sy,ln-20,sy-36)}
+ else if(f.shield){L(ln,sy,ln+24,sy-14);L(ln,sy,ln+16,sy+2)}
+ else{L(ln,sy,ln+20,sy+26);L(ln,sy,ln-20,sy+26)}
+ cx.fillStyle=col('--card');cx.beginPath();cx.arc(ln,-114+bob,16,0,6.3);cx.fill();cx.stroke();
+ cx.fillStyle=c;cx.lineWidth=3;
+ if(f.hurt||f.hp<=0){L(ln+3,-122+bob,ln+11,-114+bob);L(ln+11,-122+bob,ln+3,-114+bob)}
+ else{cx.beginPath();cx.arc(ln+7,-117+bob,2.6,0,6.3);cx.fill()}
+ cx.restore()}
+function bars(){
+ P.forEach((f,i)=>{const w=270,bx=i?350:20,mw=w*.6,mx=i?bx+w-mw:bx;
+  cx.fillStyle=col('--bar');cx.fillRect(bx,16,w,16);cx.fillRect(mx,38,mw,8);
+  cx.fillStyle=col('--hp');const hw=w*f.hp/100;cx.fillRect(i?bx+w-hw:bx,16,hw,16);
+  cx.fillStyle=col('--mem');const m2=mw*f.mem/MX;cx.fillRect(i?mx+mw-m2:mx,38,m2,8);
+  cx.fillStyle=col('--fg');cx.font='bold 13px monospace';cx.textAlign=i?'right':'left';
+  cx.fillText(`${f.n}  HP ${f.hp}  MEM ${f.mem}`,i?bx+w:bx,64)})}
+function bg(){
+ cx.fillStyle=col('--card');cx.fillRect(-20,-20,680,340);
+ cx.globalAlpha=.55;cx.fillStyle=col('--bar');cx.fillRect(-20,GY+6,680,90);
+ cx.globalAlpha=.08;cx.fillStyle=col('--fg');cx.font='bold 54px monospace';cx.textAlign='center';cx.fillText('$ '+lastCmd,320,160);cx.globalAlpha=1}
+function loop(t){
+ cx.setTransform(2,0,0,2,0,0);SK*=.88;cx.translate((Math.random()-.5)*SK,(Math.random()-.5)*SK);
+ bg();
+ P.forEach((f,i)=>{const d=i?-1:1,px=X[i]+f.lg*d;
+  f.lg+=((f.pose=='atk'?32:0)-f.lg)*.3;
+  if(f.shield){cx.globalAlpha=.5;cx.strokeStyle=col('--mem');cx.lineWidth=3;cx.beginPath();cx.ellipse(px,GY-62,56,84,0,0,6.3);cx.stroke();cx.globalAlpha=.1;cx.fillStyle=col('--mem');cx.fill();cx.globalAlpha=1}
+  stick(f,d,X[i],t,col(i?'--ac':'--mem'));
+  const ic=[f.shield&&'🛡️',f.exp&&'🔍',f.mark&&'🎯',f.weak&&'🐌',f.stun&&'💤',f.bombs.length&&'⏳'].filter(Boolean).join('');
+  if(ic&&f.hp>0){cx.font='20px sans-serif';cx.textAlign='center';cx.fillText(ic,px,GY-150)}});
+ if(PJ){const p=Math.min(1,(t-PJ.t0)/PJ.dur),px=PJ.x0+(PJ.x1-PJ.x0)*p,py=GY-95-Math.sin(p*Math.PI)*22;
+  cx.font='34px sans-serif';cx.textAlign='center';cx.fillText(PJ.e,px,py);
+  cx.font='bold 12px monospace';const w=cx.measureText(PJ.l).width+12;
+  cx.globalAlpha=.85;cx.fillStyle=col('--fg');cx.fillRect(px-w/2,py+8,w,18);cx.globalAlpha=1;cx.fillStyle=col('--card');cx.fillText(PJ.l,px,py+21)}
+ PT=PT.filter(p=>p.l>0);PT.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.25;p.l-=.03;cx.globalAlpha=Math.max(0,p.l);cx.fillStyle=p.c;cx.fillRect(p.x,p.y,5,5)});cx.globalAlpha=1;
+ FL=FL.filter(o=>t-o.t0<1000);FL.forEach(o=>{const k=(t-o.t0)/1000;cx.globalAlpha=1-k*k;cx.font=`bold ${o.s}px sans-serif`;cx.textAlign='center';cx.fillStyle=o.c||col('--fg');cx.fillText(o.t,o.x,o.y-k*50)});cx.globalAlpha=1;
+ bars();requestAnimationFrame(loop)}
+async function fx(me,foe,l,c){
+ const a=P.indexOf(me),b=1-a,E=EM[l]||'💻',n=l=='ping'?3:l=='yes'?4:1;lastCmd=l;
+ if(c.s){flo(X[a],GY-150,E,null,40);me.pose='cast';await sleep(450)}
+ else{me.pose='atk';await sleep(160);
+  for(let k=0;k<n;k++){const d=n>1?200:380;PJ={x0:X[a]+(a?-50:50),x1:X[b],e:E,l,t0:performance.now(),dur:d};await sleep(d)}PJ=null}
+ const o=P.map(p=>[p.hp,p.shield]),ln=c.run(me,foe);
+ P.forEach((p,i)=>{const dh=p.hp-o[i][0];if(dh){flo(X[i],GY-140,(dh>0?'+':'')+dh,dh>0?col('--hp'):'#ff4d4d',32);if(dh<0){burst(X[i],GY-90,'#ffb020');SK=14}}});
+ if(o[b][1]&&!foe.shield&&foe.hp==o[b][0])flo(X[b],GY-140,'BLOCK',col('--mem'),30);
+ me.pose=null;say(...ln);draw();await sleep(650)}
+
+function ai(me,foe){const c=[],add=(w,l)=>{if(w<=0)return;try{if(parse(l).c<=me.mem)c.push([w,l])}catch(e){}},bo=me.mark?2:1;
+ if(me.bombs.length)add(Math.min(...me.bombs.map(b=>b[0]))<=1?14:6,'shutdown -c');
+ if(me.hp<45){add(9,me.upd?'sudo apt upgrade':'sudo apt install vim');if(!me.upd)add(4,'sudo apt update')}
+ if(me.mem<6){add(8,'sleep 1');add(5,'sudo apt update')}
+ if(foe.hp<=55&&me.hp>20)add(12,'sudo rm -rf /');
+ add(3,'ls');add(me.mark?0:3,'grep weak');add(4*bo,'rm tmp.txt');add(3*bo,'kill 4242');add(3*bo,'kill -9 4242');add(3*bo,'ping -c 4 8.8.8.8');add(2*bo,'yes');add(2*bo,'ssh root@server');add(2,'wget http://x/a.iso');add(3,'chmod 000 secret.txt');add(foe.weak?0:2,'renice -n 19 -p 4242');add(me.shield?0:3,'ufw enable');add(2,'shutdown -h +2');add(me.mem>=12?3:0,'sudo rm tmp.txt');add(1,'echo hello');
+ if(!c.length)return'sleep 1';let t=c.reduce((s,v)=>s+v[0],0)*Math.random();for(const[w,l]of c){if((t-=w)<=0)return l}return c[0][1]}
+const win=()=>{const a=P[0].hp<=0,b=P[1].hp<=0;return a&&b?'무승부!':a?P[1].n+' 승리!':b?P[0].n+' 승리!':null};
+function fin(w){over=1;busy=1;P.forEach(p=>p.pose=p.hp>0?'win':null);draw();$('#msg').textContent='★ '+w+'  (다시 시작을 눌러 한 판 더)'}
+async function next(){
+ if(over)return;const me=P[cur];P.forEach(p=>p.hurt=0);me.mem=Math.min(MX,me.mem+4);
+ if(me.stun){me.stun--;say(me.n+': 행동불가! 이번 턴을 건너뛴다.');draw();await sleep(900);return done(me)}
+ draw();x([]);
+ if(me.cpu){busy=1;const l=ai(me,P[1-cur]),i=$('#in');i.readOnly=true;i.value='';for(const ch of l){i.value+=ch;await sleep(45)}await sleep(350);i.value='';i.readOnly=false;return act(l,1)}
+ busy=0;if(!matchMedia('(pointer:coarse)').matches)$('#in').focus()}
+async function done(me){
+ const l=[];for(const b of[...me.bombs])if(--b[0]<=0){me.bombs.splice(me.bombs.indexOf(b),1);me.hp=Math.max(0,me.hp-b[1]);me.hurt=1;l.push(`${me.n}: 시스템 종료!! shutdown 폭발로 ${b[1]} 피해`)}
+ if(me.weak)me.weak--;say(...l);draw();const w=win();if(w)return fin(w);cur=1-cur;next()}
+async function act(line,forced){
+ if((busy&&!forced)||over)return;const me=P[cur],foe=P[1-cur],w=line.trim().split(/\s+/),h=w[0];if(!h)return;
+ if(h=='help')return x(helpText());
+ if(h=='top')return x([`top - ${foe.n} 분석:  HP ${foe.hp}  MEM ${foe.mem}`,'상태: '+status(foe)]);
+ if(h=='clear'){log=[];x([]);return draw()}
+ let c;try{c=parse(line)}catch(e){if(!('msg'in e))throw e;
+  if(e.lose){busy=1;say(`${me.n.toLowerCase()}@debian: ${e.msg}`,me.n+'의 턴이 날아갔다! (오타 주의)');draw();await sleep(800);return done(me)}
+  return x(e.msg.split('\n'))}
+ if(c.c>me.mem)return x([`bash: fork: Cannot allocate memory - 필요 MEM ${c.c}, 보유 ${me.mem}`,'(sleep 이나 sudo apt update 로 MEM 을 회복하세요)']);
+ busy=1;me.mem-=c.c;x([]);
+ await fx(me,foe,h=='sudo'?w[1]:h,c);
+ const wn=win();if(wn)return fin(wn);done(me)}
+function start(){P=[F('P1'),F(mode==1?'CPU':'P2',mode==1)];P.forEach(p=>{p.lg=0;p.pose=null});PJ=null;PT=[];FL=[];cur=0;over=0;busy=1;log=['FIGHT!  명령어 목록은 help'];$('#msg').textContent='';x([]);next()}
+$('#fm').onsubmit=e=>{e.preventDefault();const i=$('#in'),v=i.value;if(busy||over)return;i.value='';act(v)};
+$('#re').onclick=start;
+$('#mode').onchange=e=>{mode=+e.target.value;start()};
+['help','ls','grep weak','rm tmp.txt','kill -9 1','ping -c 4 8.8.8.8','ufw enable','sudo apt update','sleep 1'].forEach(t=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.onclick=()=>{const i=$('#in');if(busy||over)return;i.value=t;i.focus()};$('#chips').append(b)});
+start();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
